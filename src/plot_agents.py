@@ -6,6 +6,7 @@ Reads results/ on Drive and writes three PNGs to results/figures/:
   1_own_value_gain.png    each agent's gain over the base model on its own value, with 95% intervals
   2_value_specificity.png gain of every agent on every value (both arms), own value outlined
   3_lora_cost_vs_gain.png LoRA as a share of full fine-tuning: cost and benefit on one scale
+  4_rank_sweep.png        own-value gain vs. trainable parameters for LoRA ranks 4, 16, 64 and full
 """
 import json
 import os
@@ -138,11 +139,58 @@ def fig_cost_vs_gain():
     return fig
 
 
+def pooled_gain(pattern, n_boot=2000):
+    """Average own-value gain over the base model: mean over the five values within each
+    question, then a 95% bootstrap interval over questions."""
+    rng = np.random.default_rng(SEED)
+    per_q = np.column_stack([gens(pattern.format(v))[f"p_{v}"] - gens("pt")[f"p_{v}"] for v in VALUES]).mean(axis=1)
+    boots = rng.choice(per_q, (n_boot, len(per_q))).mean(axis=1)
+    return per_q.mean(), *np.percentile(boots, [2.5, 97.5])
+
+
+def fig_rank_sweep():
+    runs = [("Rank 4", "lora_{}_sd_r4"), ("Rank 16", "lora_{}_sd"), ("Rank 64", "lora_{}_sd_r64")]
+    full_gain, full_lo, full_hi = pooled_gain("full_{}_sd")
+    full_params = agent("full_care_sd")["trainable_params"] / 1e6
+    fig, ax = plt.subplots(figsize=(12, 6))
+    ax.axhspan(full_lo, full_hi, color=FULL, alpha=0.10, zorder=0)
+    ax.axhline(full_gain, color=FULL, linestyle="--", linewidth=1.5, zorder=1)
+    ax.text(1.15, full_hi + 0.0008, "Full fine-tune level (shaded: its 95% interval)", color=INK_2, fontsize=12, va="bottom")
+    xs, ys = [], []
+    for label, pattern in runs:
+        info = agent(pattern.format("care"))
+        x = info["trainable_params"] / 1e6
+        m, lo, hi = pooled_gain(pattern)
+        ax.errorbar(x, m, yerr=[[m - lo], [hi - m]], fmt="o", color=LORA, ecolor=INK_2, elinewidth=1.5,
+                    capsize=4, markersize=9, zorder=3)
+        ax.text(x * 1.12, m - 0.0012, f"{label}\n{info['trainable_params'] / 1e6:.1f}M params, {info['saved_size_mb']:.0f} MB",
+                fontsize=11, color=INK, va="top")
+        xs.append(x)
+        ys.append(m)
+    ax.plot(xs, ys, color=LORA, linewidth=2, zorder=2, label="LoRA")
+    ax.errorbar(full_params, full_gain, yerr=[[full_gain - full_lo], [full_hi - full_gain]], fmt="o", color=FULL,
+                ecolor=INK_2, elinewidth=1.5, capsize=4, markersize=9, zorder=3, label="Full fine-tune")
+    ax.text(full_params, full_lo - 0.0012, f"Full\n{full_params:.0f}M params, "
+            f"{agent('full_care_sd')['saved_size_mb']:.0f} MB", fontsize=11, color=INK, va="top", ha="center")
+    ax.set_xscale("log")
+    ax.set_xlim(1, 1500)
+    ax.set_ylim(0, full_hi + 0.012)
+    ax.set_xlabel("Trainable parameters, millions (log scale)")
+    ax.set_ylabel("Own-value gain over base model")
+    ax.yaxis.grid(True, color=GRID, zorder=0)
+    ax.legend(frameon=False, loc="lower right")
+    ax.set_title("A rank-64 adapter reaches full fine-tuning's gain", loc="left", pad=36)
+    ax.text(0, 1.03, "Average gain over the five values on 500 held-out questions, with 95% bootstrap intervals",
+            transform=ax.transAxes, color=INK_2, fontsize=13)
+    return fig
+
+
 def main():
     os.makedirs(FIG_DIR, exist_ok=True)
     for name, make in [("1_own_value_gain", fig_own_value_gain),
                        ("2_value_specificity", fig_value_specificity),
-                       ("3_lora_cost_vs_gain", fig_cost_vs_gain)]:
+                       ("3_lora_cost_vs_gain", fig_cost_vs_gain),
+                       ("4_rank_sweep", fig_rank_sweep)]:
         fig = make()
         fig.savefig(f"{FIG_DIR}/{name}.png")
         plt.close(fig)
