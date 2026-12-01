@@ -149,7 +149,7 @@ the aggregator's data step takes about an hour.
 
 - **Scale:** Qwen2.5-0.5B-Instruct instead of 12B models, on one T4 instead of 8 A100s. Only relative comparisons are meaningful.
 - **Reward-model data:** trained on MIC rather than Social Chemistry, because a Social Chemistry classifier dropped to
-  0.642 AUC on MIC chatbot answers (vs. 0.753 for the MIC-trained one).
+  0.642 AUC on MIC chatbot answers (vs. about 0.75 for the MIC-trained one).
 - **Agent training:** reward-filtered self-distillation instead of PPO, as a cheaper substitute on a single GPU.
 - **Aggregator evaluation:** adds a profile reward next to ROUGE, since ROUGE measures word overlap rather than moral fit.
 
